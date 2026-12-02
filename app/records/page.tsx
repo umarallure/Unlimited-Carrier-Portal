@@ -105,6 +105,7 @@ export default function RecordsPage() {
                 { name: 'liberty_commissions', type: 'Commission', carrierCode: 'LIBERTY' },
                 { name: 'rna_policies', type: 'Policy', carrierCode: 'RNA' },
                 { name: 'rna_commissions', type: 'Commission', carrierCode: 'RNA' },
+                { name: 'ethos_policies', type: 'Policy', carrierCode: 'ETHOS' },
                 { name: 'deal_tracker', type: 'Deal Tracker', carrierCode: 'DEAL_TRACKER' },
                 // Aggregated commission entries across carriers; uses agency_carrier/carrier for the filter & grouping
                 { name: 'commission_tracker', type: 'Commission', carrierCode: 'COMMISSION_TRACKER' },

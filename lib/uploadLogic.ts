@@ -651,6 +651,73 @@ export function buildLibertyPolicyRows(records: ParsedRecord[], agencyCarrierId:
   })
 }
 
+/** Round premium-like values to cents (Ethos exports float noise such as 150.07000732421875). */
+function roundMoney(value: any): number | null {
+  const n = parseNumber(value)
+  return n == null ? null : Math.round(n * 100) / 100
+}
+
+/** Ethos policy CSV (policies.csv export): Name, Policy ID, Status, Product, Carrier, Premium, Premium Mode, Coverage, dates, Agent *, Split Agent *, ... */
+export function buildEthosPolicyRows(records: ParsedRecord[], agencyCarrierId: string, fileId: string, fileName: string) {
+  const text = (v: any): string | null => {
+    if (v == null) return null
+    const s = String(v).trim()
+    return s === '' ? null : s
+  }
+  const age = (v: any): number | null => {
+    const n = parseNumber(v)
+    return n == null ? null : Math.round(n)
+  }
+  return records.map((r, idx) => {
+    const d = r.data
+    return {
+      agency_carrier_id: agencyCarrierId,
+      file_id: fileId,
+      row_number: idx + 1,
+      policy_number: normalizePolicyNumber(d['Policy ID'] ?? r.policyNumber),
+
+      insured_name: text(d['Name']),
+      status: text(d['Status']),
+      product: text(d['Product']),
+      product_name: text(d['Product Name']),
+      underwriting_carrier: text(d['Carrier']),
+      premium: roundMoney(d['Premium']),
+      premium_mode: text(d['Premium Mode']),
+      coverage: parseNumber(d['Coverage']),
+      created_date: parseDate(d['Created Date']),
+      submission_date: parseDate(d['Submission Date']),
+      effective_date: parseDate(d['Effective Date']),
+      policy_effective_date: parseDate(d['Policy Effective Date']),
+      paid_to_date: parseDate(d['Paid to date'] ?? d['Paid To Date']),
+      agent_name: text(d['Agent Name']),
+      agent_npn: text(d['Agent NPN']),
+      agent_email: text(d['Agent Email']),
+      partner_role: text(d['Partner Role']),
+      email: text(d['Email']),
+      phone: text(d['Phone']),
+      age: age(d['Age']),
+      state: text(d['State']),
+      gender: text(d['gender'] ?? d['Gender']),
+      policy_term: text(d['Policy Term']),
+      annual_target_premium: roundMoney(d['Annual Target Premium']),
+      qualifying_premium: roundMoney(d['Qualifying Premium']),
+      mode: text(d['Mode']),
+      c360_link: text(d['C360 Link']),
+      split_agent_name_1: text(d['Split Agent Name 1']),
+      split_agent_email_1: text(d['Split Agent Email 1']),
+      split_agent_npn_1: text(d['Split Agent NPN 1']),
+      split_agent_pct_1: text(d['Split Agent Percentage 1']),
+      split_agent_name_2: text(d['Split Agent Name 2']),
+      split_agent_email_2: text(d['Split Agent Email 2']),
+      split_agent_npn_2: text(d['Split Agent NPN 2']),
+      split_agent_pct_2: text(d['Split Agent Percentage 2']),
+
+      source_file: fileName,
+      source_format: 'ETHOS_POLICY',
+    }
+  })
+}
+
 /** Sentinel policy CSV: Policy Number, Client Name, Joint Client Name, Line Of Business, Product Description, Issue Date, Purchase Premium $, Balance $, Surrender $, Annual Premium $, Tax Qualified, Tax Account Type, Status, Reason, Writing Agent, Writing Agent Name, Split Agent, Split Agent Name, Servicing Agent, Servicing Agent Name */
 export function buildSentinelPolicyRows(records: ParsedRecord[], agencyCarrierId: string, fileId: string, fileName: string) {
   return records.map((r, idx) => {
@@ -844,9 +911,10 @@ export function buildRNACommissionRows(records: ParsedRecord[], agencyCarrierId:
   }))
 }
 
-type TargetTable = 'aetna_policies' | 'aetna_commissions' | 'amam_policies' | 'amam_commissions' | 'transamerica_policies' | 'transamerica_commissions' | 'moh_policies' | 'moh_commissions' | 'corebridge_policies' | 'corebridge_commissions' | 'liberty_policies' | 'liberty_commissions' | 'rna_policies' | 'rna_commissions' | 'aflac_policies' | 'aflac_commissions' | 'sentinel_policies' | 'sentinel_commissions' | 'ahl_policies' | 'ahl_commissions' | 'americo_policies' | 'americo_commissions'
+type TargetTable = 'aetna_policies' | 'aetna_commissions' | 'amam_policies' | 'amam_commissions' | 'transamerica_policies' | 'transamerica_commissions' | 'moh_policies' | 'moh_commissions' | 'corebridge_policies' | 'corebridge_commissions' | 'liberty_policies' | 'liberty_commissions' | 'rna_policies' | 'rna_commissions' | 'aflac_policies' | 'aflac_commissions' | 'sentinel_policies' | 'sentinel_commissions' | 'ahl_policies' | 'ahl_commissions' | 'americo_policies' | 'americo_commissions' | 'ethos_policies'
 
 export function resolveTargetTable(carrierCode: string, fileType: FileKind): TargetTable {
+  if (carrierCode === 'ETHOS' && fileType === 'Policy') return 'ethos_policies'
   if (carrierCode === 'AETNA' && fileType === 'Policy') return 'aetna_policies'
   if (carrierCode === 'AETNA' && fileType === 'Commission') return 'aetna_commissions'
   if (carrierCode === 'AMAM' && fileType === 'Policy') return 'amam_policies'
@@ -894,6 +962,7 @@ export function resolveSourceFormat(carrierCode: string, fileType: FileKind): st
   if (carrierCode === 'AHL' && fileType === 'Policy') return 'AHL_POLICY'
   if (carrierCode === 'AHL' && fileType === 'Commission') return 'AHL_COMMISSION'
   if (carrierCode === 'AMERICO' && fileType === 'Policy') return 'AMERICO_POLICY'
+  if (carrierCode === 'ETHOS' && fileType === 'Policy') return 'ETHOS_POLICY'
   return null
 }
 
@@ -926,6 +995,15 @@ export async function executeUpload(
 ): Promise<ExecuteUploadSuccess | { success: false; error: string }> {
   const { agencyCarrierId, agencyName, carrierName, carrierCode, file, fileType, uploadDateYmd } = params
 
+  // Fail before any storage object / files row is created for combinations with no table.
+  try {
+    resolveTargetTable(carrierCode, fileType)
+  } catch {
+    return {
+      success: false,
+      error: `${carrierName} ${fileType.toLowerCase()} files are not supported yet. Nothing was uploaded.`,
+    }
+  }
 
   const sanitizedFilename = file.name.replace(/[^a-zA-Z0-9.-]/g, '_')
   const filePath = `${agencyName}/${carrierName}/${fileType}/${sanitizedFilename}`
@@ -1093,6 +1171,7 @@ export async function executeUpload(
   else if (carrierCode === 'AHL' && fileType === 'Commission') rows = buildAflacCommissionRows(parseResult.records, agencyCarrierId, fileRow.id, file.name).map(r => ({ ...r, source_format: 'AHL_COMMISSION' }))
   else if (carrierCode === 'SENTINEL' && fileType === 'Policy') rows = buildSentinelPolicyRows(parseResult.records, agencyCarrierId, fileRow.id, file.name)
   else if (carrierCode === 'AMERICO' && fileType === 'Policy') rows = buildAmericoPolicyRows(parseResult.records, agencyCarrierId, fileRow.id, file.name)
+  else if (carrierCode === 'ETHOS' && fileType === 'Policy') rows = buildEthosPolicyRows(parseResult.records, agencyCarrierId, fileRow.id, file.name)
 
   // For backdated commission uploads, tag rows that support statement_date.
   if (fileType === 'Commission' && uploadDateYmd && /^\d{4}-\d{2}-\d{2}$/.test(uploadDateYmd)) {
@@ -1143,7 +1222,8 @@ export async function executeUpload(
     targetTable === 'aflac_policies' ||
     targetTable === 'sentinel_policies' ||
     targetTable === 'ahl_policies' ||
-    targetTable === 'americo_policies'
+    targetTable === 'americo_policies' ||
+    targetTable === 'ethos_policies'
   const isCommissionTable =
     targetTable === 'aetna_commissions' ||
     targetTable === 'amam_commissions' ||

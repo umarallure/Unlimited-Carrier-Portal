@@ -97,7 +97,8 @@ export function useDealTrackerUpload() {
         upperCode === 'AFLAC' ||
         upperCode === 'SENTINEL' ||
         upperCode === 'AHL' ||
-        upperCode === 'AMERICO') &&
+        upperCode === 'AMERICO' ||
+        upperCode === 'ETHOS') &&
       (fileType === 'Policy' || fileType === 'Commission')
     if (!shouldProcess) {
       console.log('[Deal Tracker Hook] Skipping - conditions not met:', {
