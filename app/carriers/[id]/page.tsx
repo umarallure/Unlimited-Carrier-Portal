@@ -195,7 +195,8 @@ export default function CarrierDetailPage() {
                     carrierCode === 'COREBRIDGE' ||
                     carrierCode === 'AFLAC' ||
                     carrierCode === 'SENTINEL' ||
-                    carrierCode === 'AHL') &&
+                    carrierCode === 'AHL' ||
+                    carrierCode === 'ETHOS') &&
                 (fileType === 'Policy' || fileType === 'Commission') &&
                 'fileId' in result
             ) {

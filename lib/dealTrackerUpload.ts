@@ -29,6 +29,7 @@ import { processSentinelFilesForDealTracker, processSentinelCommissionsForDealTr
 import { processAflacFilesForDealTracker, processAflacCommissionsForDealTracker } from './dealTracker.aflac'
 import { processAhlFilesForDealTracker, processAhlCommissionsForDealTracker } from './dealTracker.ahl'
 import { processAmericoFilesForDealTracker, processAmericoCommissionsForDealTracker } from './dealTracker.americo'
+import { processEthosFilesForDealTracker } from './dealTracker.ethos'
 import { supabase } from './supabaseClient'
 import { fetchExceptionIndex, partitionByException } from './policyExceptions'
 import { mapWithConcurrency } from './concurrency'
@@ -78,7 +79,8 @@ export async function processDealTrackerAfterUpload(
   const isSentinel = upperCode === 'SENTINEL'
   const isAhl = upperCode === 'AHL'
   const isAmerico = upperCode === 'AMERICO'
-  if (!isAetna && !isAmam && !isMoh && !isRNA && !isTransamerica && !isLiberty && !isCorebridge && !isAflac && !isSentinel && !isAhl && !isAmerico) {
+  const isEthos = upperCode === 'ETHOS'
+  if (!isAetna && !isAmam && !isMoh && !isRNA && !isTransamerica && !isLiberty && !isCorebridge && !isAflac && !isSentinel && !isAhl && !isAmerico && !isEthos) {
     console.log('[Deal Tracker] Skipping - carrier not supported for deal tracker:', carrierCode)
     return { success: true }
   }
@@ -208,6 +210,11 @@ export async function processDealTrackerAfterUpload(
         } else {
           previewEntries = await processAhlCommissionsForDealTracker(agencyCarrierId, fileId)
         }
+      }
+    } else if (isEthos) {
+      if (fileType === 'Policy') {
+        console.log('[Deal Tracker] Processing Ethos policy file for deal tracker...')
+        previewEntries = await processEthosFilesForDealTracker(agencyCarrierId, fileId)
       }
     } else if (isAmerico) {
       if (fileType === 'Policy') {

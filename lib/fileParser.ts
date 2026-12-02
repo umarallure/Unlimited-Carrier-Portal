@@ -22,6 +22,7 @@ export function detectPolicyNumberColumn(headers: string[]): string | null {
         /^policy[\s_-]?num$/i,
         /^policy[\s_-]?no$/i,
         /^policy$/i,
+        /^policy[\s_-]?id$/i, // Ethos
         /^number$/i,
         /^policy_number$/i,
         /^policynumber$/i,
