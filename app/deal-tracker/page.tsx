@@ -211,6 +211,10 @@ export default function DealTrackerPage() {
       'Maria Sanchez',
       'SANCHEZ SANTIAGO/ MARIA',
     ],
+    'Red Light Insurance': [
+      'Gehira Cadiz Diaz',
+      'Andrea Munoz Bonilla',
+    ],
   }
   const HARDCODED_AGENCY_OPTIONS = Object.keys(HARDCODED_AGENCY_AGENT_MAP)
 
