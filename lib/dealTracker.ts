@@ -3912,6 +3912,8 @@ const NEW_DEAL_WINDOW_MS = 24 * 60 * 60 * 1000 // 24 hours
  */
 export async function getDealTrackerEntries(filters?: {
   agency_carrier_id?: string
+  /** Agency filter: the carrier links belonging to the selected agencies. */
+  agency_carrier_ids?: string[]
   carrier?: string | string[]
   agency_name?: string | string[]
   policy_status?: string | string[]
@@ -3967,6 +3969,9 @@ export async function getDealTrackerEntries(filters?: {
 
     if (filters?.agency_carrier_id) {
       q = q.eq('agency_carrier_id', filters.agency_carrier_id)
+    }
+    if (filters?.agency_carrier_ids?.length) {
+      q = q.in('agency_carrier_id', filters.agency_carrier_ids)
     }
     const carrierValues = asValues(filters?.carrier)
     if (carrierValues.length === 1) {
