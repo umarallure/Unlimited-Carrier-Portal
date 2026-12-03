@@ -214,6 +214,7 @@ export default function DealTrackerPage() {
     'Red Light Insurance': [
       'Gehira Cadiz Diaz',
       'Andrea Munoz Bonilla',
+      'Andrea Bonilla',
     ],
   }
   const HARDCODED_AGENCY_OPTIONS = Object.keys(HARDCODED_AGENCY_AGENT_MAP)
