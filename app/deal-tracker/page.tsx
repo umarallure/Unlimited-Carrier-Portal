@@ -5,6 +5,7 @@ import Papa from 'papaparse'
 import * as XLSX from 'xlsx'
 import { supabase } from '@/lib/supabaseClient'
 import { getDealTrackerEntries, getChangedFieldsFromHistory } from '@/lib/dealTracker'
+import { agencyCarrierIdsForAgencies, agencyNamesFromLinks } from '@/lib/agencyFilter'
 import { buildDealTrackerAttribution } from '@/lib/dealTrackerAttribution'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
@@ -167,58 +168,6 @@ async function loadCommissionSummariesForDeals(
 }
 
 export default function DealTrackerPage() {
-  const HARDCODED_AGENCY_AGENT_MAP: Record<string, string[]> = {
-    'Unlimited Insurance': [
-      'Benjamin Wunder',
-      'WUNDER, BENJAMIN',
-      'WUNDER/ BENJAMIN M',
-      'Claudia Tradardi',
-      'TRADARDI NAPOLETANO, CLAUDIA',
-      'TRADARDI NAPOLETANO/ CLAU',
-      'TRADARDI/ CLAUDIA',
-      'Erica Hicks',
-      'HICKS/ ERICA L',
-      'Lydia Sutton',
-      'SUTTON, LYDIA ROSE',
-      'SUTTON/ LYDIA R',
-    ],
-    'Heritage Insurance': [
-      '1227642',
-      'Abdul Ibrahim',
-      'ABDUL IBRAHIM',
-      'IBRAHIM, ABDUL',
-      'IBRAHIM/ ABDUL',
-      'Isaac Reed',
-      'ISAAC REED',
-      'REED/ ISAAC J',
-      'Trinity Queen',
-      'TRINITY QUEEN',
-      'QUEEN/ TRINITY',
-    ],
-    'Safe Harbor Insurance': [
-      'Andrea Munoz Bonilla',
-      'Aubrey Nichols',
-      'NICHOLS/ AUBREY',
-      'Brandon Flinchum',
-      'BRANDON FLINCHUM',
-      'FLINCHUM, BRANDON',
-      'FLINCHUM/ BRANDON',
-      'BROCK/ NOAH',
-      'Noah Brock',
-      'NOAH BROCK',
-      'COLEMAN, AIDAN',
-      'COLEMAN/ AIDAN',
-      'Maria Sanchez',
-      'SANCHEZ SANTIAGO/ MARIA',
-    ],
-    'Red Light Insurance': [
-      'Gehira Cadiz Diaz',
-      'Andrea Munoz Bonilla',
-      'Andrea Bonilla',
-    ],
-  }
-  const HARDCODED_AGENCY_OPTIONS = Object.keys(HARDCODED_AGENCY_AGENT_MAP)
-
   const inlineEditInput = 'h-9 min-w-[100px] px-2 text-sm'
   const inlineEditInputWide = 'h-9 min-w-[140px] px-2 text-sm'
   const inlineEditInputNarrow = 'h-9 min-w-[82px] px-2 text-sm'
@@ -311,29 +260,17 @@ export default function DealTrackerPage() {
   const currentServerFilters = () => {
     const min = dealValueMin.trim() === '' ? undefined : Number.parseFloat(dealValueMin)
     const max = dealValueMax.trim() === '' ? undefined : Number.parseFloat(dealValueMax)
-    const selectedAgencies = splitMultiFilter(agencyFilter)
-    const explicitAgents = splitMultiFilter(agentFilter)
-    const agencyMappedAgents = Array.from(
-      new Set(selectedAgencies.flatMap((agency) => HARDCODED_AGENCY_AGENT_MAP[agency] || []))
-    )
-    let finalSalesAgentFilter: string | string[] | undefined
-    if (agencyMappedAgents.length > 0 && explicitAgents.length > 0) {
-      const normalizedAgencyAgents = new Set(agencyMappedAgents.map((a) => a.toUpperCase().trim()))
-      const intersection = explicitAgents.filter((a) => normalizedAgencyAgents.has(a.toUpperCase().trim()))
-      finalSalesAgentFilter = intersection.length > 0 ? (intersection.length === 1 ? intersection[0] : intersection) : '__none__'
-    } else if (agencyMappedAgents.length > 0) {
-      finalSalesAgentFilter = agencyMappedAgents
-    } else if (explicitAgents.length > 0) {
-      finalSalesAgentFilter = explicitAgents.length === 1 ? explicitAgents[0] : explicitAgents
-    }
+    const selectedAgents = splitMultiFilter(agentFilter)
+    const salesAgentFilter =
+      selectedAgents.length === 0 ? undefined : selectedAgents.length === 1 ? selectedAgents[0] : selectedAgents
 
     return {
       search: debouncedSearchTerm.trim() || undefined,
       carrier: toServerFilter(carrierFilter),
-      agency_name: undefined, // Agency filter is hardcoded via sales_agent mapping for now.
+      agency_carrier_ids: agencyCarrierIdsForAgencies(agencyCarrierOptions, splitMultiFilter(agencyFilter)),
       policy_status: toServerFilter(statusFilter),
       ghl_stage: toServerFilter(ghlStageFilter),
-      sales_agent: finalSalesAgentFilter,
+      sales_agent: salesAgentFilter,
       call_center: toServerFilter(callCenterFilter),
       carrier_status: toServerFilter(carrierStatusFilter),
       deal_status: toServerFilter(dealStatusFilter),
@@ -362,7 +299,7 @@ export default function DealTrackerPage() {
 
   const fetchFilterOptions = async () => {
     try {
-      // 1) Get carriers from master table; agencies are hardcoded for now.
+      // 1) Get carriers from master table; agencies come from the carrier links below.
       const { data: carrierRows } = await supabase.from('carriers').select('name').order('name')
 
       if (carrierRows) {
@@ -371,8 +308,6 @@ export default function DealTrackerPage() {
         ).sort()
         setCarriers(uniqueCarriers as string[])
       }
-
-      setAgencies(HARDCODED_AGENCY_OPTIONS)
 
       const { data: agencyCarrierRows } = await supabase
         .from('agency_carriers')
@@ -391,6 +326,7 @@ export default function DealTrackerPage() {
         carrierId: row.carriers?.id || row.carrier_id || null,
       }))
       setAgencyCarrierOptions(options)
+      setAgencies(agencyNamesFromLinks(options))
 
       // 2) Derive filter options with a lightweight, columns-only read.
       // NOTE: do NOT use getDealTrackerEntries() here — it does `SELECT *` plus a
@@ -581,6 +517,11 @@ export default function DealTrackerPage() {
   const endIndex = Math.min(startIndex + filteredEntries.length, totalCount)
   const paginatedEntries = filteredEntries
 
+  const agencyNameOf = (entry: any): string =>
+    entry?.agency_carriers?.agencies?.name ??
+    agencyCarrierOptions.find((o) => o.id === entry?.agency_carrier_id)?.agencyName ??
+    ''
+
   const exportExcel = async () => {
     setExportingExcel(true)
     try {
@@ -627,6 +568,7 @@ export default function DealTrackerPage() {
       'GHL Name',
       'Policy Number',
       'Carrier',
+      'Agency',
       'Policy Status',
       'GHL Stage',
       'Carrier Status (raw)',
@@ -662,6 +604,7 @@ export default function DealTrackerPage() {
         e.ghl_name ?? '',
         e.policy_number ?? '',
         e.carrier ?? '',
+        agencyNameOf(e),
         e.policy_status ?? '',
         e.ghl_stage ?? '',
         e.carrier_status ?? '',
@@ -1542,6 +1485,7 @@ export default function DealTrackerPage() {
                   <TableHead className={cn(adminThPlain, 'min-w-[220px]')}>GHL Name</TableHead>
                   <TableHead className={adminThPlain}>Policy Number</TableHead>
                   <TableHead className={adminThPlain}>Carrier</TableHead>
+                  <TableHead className={cn(adminThPlain, 'min-w-[160px]')} title="Agency the policy was uploaded under">Agency</TableHead>
                   <TableHead className={adminThPlain}>Policy Status</TableHead>
                   <TableHead className={adminThPlain}>GHL Stage</TableHead>
                   <TableHead className={adminThPlain} title="Raw status from carrier file (no mapping)">
@@ -1570,13 +1514,13 @@ export default function DealTrackerPage() {
               <TableBody>
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={23} className="text-center py-8">
+                    <TableCell colSpan={24} className="text-center py-8">
                       <Loader2 className="w-8 h-8 animate-spin text-orange-400 mx-auto" />
                     </TableCell>
                   </TableRow>
                 ) : filteredEntries.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={23} className="py-8 text-center text-muted-foreground">
+                    <TableCell colSpan={24} className="py-8 text-center text-muted-foreground">
                       {hasActiveFilters ? 'No deals found matching your filters' : 'No deals found'}
                     </TableCell>
                   </TableRow>
@@ -1617,6 +1561,7 @@ export default function DealTrackerPage() {
                           entry.carrier
                         )}
                       </TableCell>
+                      <TableCell className={adminTdMuted}>{agencyNameOf(entry) || '-'}</TableCell>
                       <TableCell className={cn(cellChanged('policy_status') && 'border-l-2 border-amber-500 bg-amber-500/20')}>
                         {editMode ? (
                           <Select
@@ -1814,7 +1759,7 @@ export default function DealTrackerPage() {
                     </TableRow>
                     {expandedCommissionKey === commissionKey && commission && commission.transactions.length > 0 && (
                       <TableRow className={adminExpandRowBg}>
-                        <TableCell colSpan={23} className="p-0">
+                        <TableCell colSpan={24} className="p-0">
                           <div className="border-t border-border px-4 py-3 dark:border-slate-800">
                             <div className="mb-2 text-xs font-semibold text-foreground dark:text-slate-300">
                               Commission transactions for policy {entry.policy_number}
