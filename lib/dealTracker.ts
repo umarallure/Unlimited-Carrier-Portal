@@ -223,6 +223,33 @@ export function resolvePolicyFinancialsForDealTracker(
   }
 }
 
+/**
+ * Deal date for a NEW AMAM deal, from the AMAM policy file.
+ *
+ * "App Date" is the sale date. "RecvDate" is often later, and on new business it is
+ * usually the same as "PolicyDate" (the first draft date), which can be weeks after
+ * the sale and would put the deal in the wrong billing cycle. So App Date comes first,
+ * and RecvDate / PolicyDate are only fallbacks for rows without an App Date.
+ *
+ * Works on stored rows (`*_raw` text columns) and on parsed rows (`app_date`, ...).
+ */
+type AmamDateFields = Partial<
+  Record<'app_date_raw' | 'app_date' | 'recvdate_raw' | 'recvdate' | 'policydate_raw' | 'policydate', string | null>
+>
+
+export function amamDealDate(policy: AmamDateFields | null | undefined): string | null {
+  if (!policy) return null
+  return (
+    policy.app_date_raw ||
+    policy.app_date ||
+    policy.recvdate_raw ||
+    policy.recvdate ||
+    policy.policydate_raw ||
+    policy.policydate ||
+    null
+  )
+}
+
 export function calculateCcValue(
   dealValue: number | null | undefined,
   dealCreationDate: string | null | undefined
@@ -2293,7 +2320,7 @@ export async function processAmamFilesForDealTracker(
   const policyNumberByNameAmam = new Map<string, string>()
   policiesNeedingDdfAmam.forEach((p) => {
     const existing = existingMap.get(p.policy_number)
-    const date = existing?.deal_creation_date ?? p.recvdate ?? p.policydate ?? p.app_date ?? null
+    const date = existing?.deal_creation_date ?? amamDealDate(p)
     appendPreferredDealCreationDate(dealCreationDateByNameAmam, buildAmamInsuredName(p), date)
     const normalized = normalizeNameForSearch(buildAmamInsuredName(p))
     if (normalized && p.policy_number) policyNumberByNameAmam.set(normalized, p.policy_number)
@@ -2349,7 +2376,7 @@ export async function processAmamFilesForDealTracker(
             ? parseFloat(existing.cc_value)
             : existing.cc_value
           : dealValue != null
-            ? calculateCcValue(dealValue, existing?.deal_creation_date ?? (policy.recvdate || policy.policydate || policy.app_date || null))
+            ? calculateCcValue(dealValue, existing?.deal_creation_date ?? amamDealDate(policy))
             : null
       chargeBackPreserved =
         existing.charge_back != null
@@ -2362,11 +2389,10 @@ export async function processAmamFilesForDealTracker(
       if (Number.isNaN(chargeBackPreserved as number)) chargeBackPreserved = null
     }
     // Preserve existing deal_creation_date when present; for NEW policies,
-    // take the deal date from AMAM's recvdate_raw (receipt date), falling
-    // back to policydate_raw / app_date_raw only if recvdate_raw is missing.
+    // take the deal date from AMAM's App Date (the sale date); see amamDealDate.
     const dealCreationDate =
       existing?.deal_creation_date ??
-      (policy.recvdate_raw || policy.policydate_raw || policy.app_date_raw || null)
+      amamDealDate(policy)
     const effectiveDate = mergeEffectiveDateWithPendingRoll(
       originalStatus,
       existing?.policy_status ?? null,
@@ -2522,7 +2548,7 @@ export async function processAmamFilesForDealTrackerFromRows(
   const policyNumberByNameAmam = new Map<string, string>()
   policiesNeedingDdfAmam.forEach((p: any) => {
     const existing = existingMap.get(p.policy_number)
-    const date = existing?.deal_creation_date ?? p.recvdate_raw ?? p.policydate_raw ?? p.app_date_raw ?? null
+    const date = existing?.deal_creation_date ?? amamDealDate(p)
     appendPreferredDealCreationDate(dealCreationDateByNameAmam, buildAmamInsuredName(p), date)
     const normalized = normalizeNameForSearch(buildAmamInsuredName(p))
     if (normalized && p.policy_number) policyNumberByNameAmam.set(normalized, p.policy_number)
@@ -2558,7 +2584,7 @@ export async function processAmamFilesForDealTrackerFromRows(
     const effectiveDateFromDdf = ddfInfoRows?.draft_date ?? null
     const dealCreationDate =
       existing?.deal_creation_date ??
-      (policy.recvdate_raw || policy.policydate_raw || policy.app_date_raw || null)
+      amamDealDate(policy)
     const effectiveDate = mergeEffectiveDateWithPendingRoll(
       originalStatus,
       existing?.policy_status ?? null,
@@ -2789,7 +2815,7 @@ export async function processAmamCommissionsForDealTracker(
       const policy = policiesMap.get(pn)
       const existing = existingMap.get(pn)
       const name = policy ? buildAmamInsuredName(policy) : (existing?.name || '')
-      const date = existing?.deal_creation_date ?? policy?.recvdate ?? policy?.policydate ?? policy?.app_date ?? null
+      const date = existing?.deal_creation_date ?? amamDealDate(policy)
       appendPreferredDealCreationDate(dealCreationDateByName, name, date)
       const normalized = normalizeNameForSearch(name)
       if (normalized && pn) policyNumberByName.set(normalized, pn)
@@ -2855,10 +2881,7 @@ export async function processAmamCommissionsForDealTracker(
       existing?.cc_value,
       dealValue != null && dealValue > 0 ? dealValue : null,
       existing?.deal_creation_date ??
-        policiesMap.get(policyNumber)?.recvdate_raw ??
-        policiesMap.get(policyNumber)?.policydate_raw ??
-        policiesMap.get(policyNumber)?.app_date_raw ??
-        null,
+        amamDealDate(policiesMap.get(policyNumber)),
     )
     if (positivePreview.preserved) {
       dealValue = positivePreview.dealValue
@@ -2869,10 +2892,7 @@ export async function processAmamCommissionsForDealTracker(
       : calculateCcValue(
           dealValue,
           existing?.deal_creation_date ??
-            policiesMap.get(policyNumber)?.recvdate_raw ??
-            policiesMap.get(policyNumber)?.policydate_raw ??
-            policiesMap.get(policyNumber)?.app_date_raw ??
-            null
+            amamDealDate(policiesMap.get(policyNumber))
         )
 
     if (existing) {
@@ -2921,10 +2941,7 @@ export async function processAmamCommissionsForDealTracker(
         effectiveDateForThreeMonthRule: effectiveDateForThreeMonthRuleFromPreview(existing, effectiveDate),
         dealCreationDate:
           existing.deal_creation_date ??
-          policyForWriting?.recvdate_raw ??
-          policyForWriting?.policydate_raw ??
-          policyForWriting?.app_date_raw ??
-          null,
+          amamDealDate(policyForWriting),
         dealValue,
         chargeBack,
         commissionType: commission.action || existing.commission_type || null,
@@ -2934,10 +2951,7 @@ export async function processAmamCommissionsForDealTracker(
       const forceWithdrawnStatus = pendingAgingForcesWithdrawn(
         mappedGhlStage,
         existing.deal_creation_date ??
-          policyForWriting?.recvdate_raw ??
-          policyForWriting?.policydate_raw ??
-          policyForWriting?.app_date_raw ??
-          null,
+          amamDealDate(policyForWriting),
         policyStatusResolved,
         carrierStatusForGhl,
       )
@@ -2992,7 +3006,7 @@ export async function processAmamCommissionsForDealTracker(
     const callCenter = ddfInfo?.call_center ?? null
     const phoneNumber = ddfInfo?.phone_number ?? null
     const dealCreationDate =
-      policy.recvdate_raw || policy.policydate_raw || policy.app_date_raw || null
+      amamDealDate(policy)
     const effectiveDate = mergeEffectiveDateWithPendingRoll(
       originalStatus,
       policyStatusForNew,
@@ -3152,7 +3166,7 @@ export async function processAmamCommissionsForDealTrackerFromRows(
       const policy = policiesMap.get(pn)
       const existing = existingMap.get(pn)
       const name = policy ? buildAmamInsuredName(policy) : (existing?.name || '')
-      const date = existing?.deal_creation_date ?? policy?.recvdate ?? policy?.policydate ?? policy?.app_date ?? null
+      const date = existing?.deal_creation_date ?? amamDealDate(policy)
       appendPreferredDealCreationDate(dealCreationDateByName, name, date)
       const normalized = normalizeNameForSearch(name)
       if (normalized && pn) policyNumberByName.set(normalized, pn)
@@ -3217,10 +3231,7 @@ export async function processAmamCommissionsForDealTrackerFromRows(
       existing?.cc_value,
       dealValue != null && dealValue > 0 ? dealValue : null,
       existing?.deal_creation_date ??
-        policiesMap.get(policyNumber)?.recvdate_raw ??
-        policiesMap.get(policyNumber)?.policydate_raw ??
-        policiesMap.get(policyNumber)?.app_date_raw ??
-        null,
+        amamDealDate(policiesMap.get(policyNumber)),
     )
     if (positivePreview.preserved) {
       dealValue = positivePreview.dealValue
@@ -3231,10 +3242,7 @@ export async function processAmamCommissionsForDealTrackerFromRows(
       : calculateCcValue(
           dealValue,
           existing?.deal_creation_date ??
-            policiesMap.get(policyNumber)?.recvdate_raw ??
-            policiesMap.get(policyNumber)?.policydate_raw ??
-            policiesMap.get(policyNumber)?.app_date_raw ??
-            null
+            amamDealDate(policiesMap.get(policyNumber))
         )
 
     if (existing) {
@@ -3280,10 +3288,7 @@ export async function processAmamCommissionsForDealTrackerFromRows(
         effectiveDateForThreeMonthRule: effectiveDateForThreeMonthRuleFromPreview(existing, effectiveDate),
         dealCreationDate:
           existing.deal_creation_date ??
-          policyForWriting?.recvdate_raw ??
-          policyForWriting?.policydate_raw ??
-          policyForWriting?.app_date_raw ??
-          null,
+          amamDealDate(policyForWriting),
         dealValue,
         chargeBack,
         commissionType: commission.action || existing.commission_type || null,
@@ -3293,10 +3298,7 @@ export async function processAmamCommissionsForDealTrackerFromRows(
       const forceWithdrawnStatus = pendingAgingForcesWithdrawn(
         mappedGhlStage,
         existing.deal_creation_date ??
-          policyForWriting?.recvdate_raw ??
-          policyForWriting?.policydate_raw ??
-          policyForWriting?.app_date_raw ??
-          null,
+          amamDealDate(policyForWriting),
         policyStatusResolved,
         carrierStatusForGhl,
       )
@@ -3349,7 +3351,7 @@ export async function processAmamCommissionsForDealTrackerFromRows(
     const callCenter = ddfInfo?.call_center ?? null
     const phoneNumber = ddfInfo?.phone_number ?? null
     const dealCreationDate =
-      policy.recvdate_raw || policy.policydate_raw || policy.app_date_raw || null
+      amamDealDate(policy)
     const effectiveDate = mergeEffectiveDateWithPendingRoll(
       originalStatus,
       policyStatusForNew,
